@@ -216,7 +216,9 @@ html[data-theme="dark"] .hero-kicker { color: var(--lime); }
 }
 .waveform { display: flex; align-items: center; justify-content: center; gap: 4px; height: 64px; margin: 20px 0 8px; }
 .waveform i { width: 5px; border-radius: 99px; background: var(--teal); height: 18px; }
-.waveform.playing i { animation: wave 0.9s ease-in-out infinite alternate; }
+.waveform.playing:not(.real) i { animation: wave 0.9s ease-in-out infinite alternate; }
+/* Visualizador real: altura fixa, escala vinda do AnalyserNode via JS. */
+.waveform.real i { height: 56px; transform: scaleY(0.1); transition: transform 0.07s linear; will-change: transform; }
 @keyframes wave { from { height: 12px; } to { height: 54px; } }
 #npProgress { width: 100%; accent-color: var(--purple); height: 34px; }
 .time-row { display: flex; justify-content: space-between; font-weight: 800; color: var(--muted); }

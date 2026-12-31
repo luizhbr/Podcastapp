@@ -33,6 +33,9 @@ e modo escuro para conforto visual à noite. Interface 100% em português brasil
   por mais ouvidas ou A–Z e botão **Carregar mais**
 - Seção de **rádios locais** do interior na tela inicial
 - **Adicionar estação pelo link** público do stream (fica salva no aparelho)
+- **Visualizador real** no Tocando agora: as barrinhas azuis acompanham o som
+  de verdade quando a fonte permite (CORS); quando não permite, a reprodução
+  continua normal com a animação decorativa, sem travar nem ficar muda
 - **Gravar trecho** da rádio enquanto ouve, com cronômetro; a gravação fica na
   Biblioteca para ouvir, baixar, compartilhar ou apagar
 

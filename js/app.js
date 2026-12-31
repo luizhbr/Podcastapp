@@ -3,7 +3,18 @@ import { $, $$, escapeHtml, formatNumber, formatTime, formatBytes, formatDate, c
 import { load, save, recordingsDb } from './storage.js';
 import { searchStations, searchGenreStations, countStations, searchPodcasts, podcastEpisodes } from './api.js';
 
-const audio = $('#audio');
+// Dois elementos de áudio, um ativo por vez:
+// - vizAudio: ligado ao AnalyserNode (visualizador real). Só toca fontes
+//   com CORS (crossOrigin='anonymous'); sem CORS o navegador nem carrega.
+// - plainAudio: reprodução comum, sem Web Audio. É o fallback garantido —
+//   um elemento ligado ao Web Audio fica MUDO com fonte sem CORS, por isso
+//   o fallback precisa ser outro elemento, nunca o mesmo.
+const plainAudio = $('#audio');
+const vizAudio = document.createElement('audio');
+vizAudio.preload = 'none';
+let audio = plainAudio;
+let vizMode = false; // visualizador real ativo na reprodução atual
+let playToken = 0; // invalida tentativas antigas ao trocar de estação rápido
 
 // Estados com sigla: a grade de chips mostra "MG · Minas Gerais" etc.
 const BR_STATES = [
@@ -524,17 +535,85 @@ function episodeRow(ep, podcast) {
 }
 
 // ---------------- Player ----------------
+const WAVE_BARS = 36;
 function buildWaveform() {
-  $('#waveform').innerHTML = Array.from({ length: 36 }, (_, i) =>
+  $('#waveform').innerHTML = Array.from({ length: WAVE_BARS }, (_, i) =>
     `<i style="animation-delay:${(i % 9) * 0.09}s"></i>`).join('');
 }
 buildWaveform();
+const waveBars = [...$('#waveform').children];
+const waveLevels = new Float32Array(WAVE_BARS);
+
+// ---------------- Visualizador real (Web Audio) ----------------
+let vizCtx = null;
+let vizAnalyser = null;
+let vizData = null;
+let vizRaf = 0;
+
+function ensureVizGraph() {
+  // Criado/retomado no gesto do usuário (clique em play), uma única vez.
+  try {
+    if (!vizCtx) {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return false;
+      vizCtx = new Ctx();
+      const source = vizCtx.createMediaElementSource(vizAudio);
+      vizAnalyser = vizCtx.createAnalyser();
+      vizAnalyser.fftSize = 512;
+      vizAnalyser.smoothingTimeConstant = 0.72;
+      vizData = new Uint8Array(vizAnalyser.frequencyBinCount);
+      source.connect(vizAnalyser);
+      vizAnalyser.connect(vizCtx.destination);
+    }
+    if (vizCtx.state === 'suspended') vizCtx.resume().catch(() => {});
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function drawWaveform() {
+  vizRaf = 0;
+  if (!vizMode || !vizAnalyser || audio.paused || audio.ended || $('#nowPlaying').hidden) return;
+  vizAnalyser.getByteFrequencyData(vizData);
+  // 36 faixas em escala logarítmica (graves têm mais resolução visual),
+  // ignorando o bin 0 (DC) e o topo agudo quase sempre vazio.
+  const minBin = 2;
+  const maxBin = Math.min(vizData.length - 1, 190);
+  for (let i = 0; i < WAVE_BARS; i++) {
+    const start = Math.floor(minBin * Math.pow(maxBin / minBin, i / WAVE_BARS));
+    const end = Math.max(start + 1, Math.floor(minBin * Math.pow(maxBin / minBin, (i + 1) / WAVE_BARS)));
+    let sum = 0;
+    for (let b = start; b < end; b++) sum += vizData[b];
+    const level = Math.pow((sum / (end - start)) / 255, 0.75);
+    // Sobe rápido, desce suave: acompanha a batida sem tremer.
+    waveLevels[i] = level > waveLevels[i] ? level : waveLevels[i] * 0.82 + level * 0.18;
+    const scale = 0.1 + waveLevels[i] * 0.9; // mínimo visível, teto no layout
+    waveBars[i].style.transform = `scaleY(${scale.toFixed(3)})`;
+  }
+  vizRaf = requestAnimationFrame(drawWaveform);
+}
+
+function syncVisualizer() {
+  const wave = $('#waveform');
+  const playing = !audio.paused && !audio.ended;
+  wave.classList.toggle('real', vizMode);
+  wave.classList.toggle('playing', playing && !vizMode);
+  if (!vizMode) {
+    waveLevels.fill(0);
+    waveBars.forEach((bar) => { bar.style.transform = ''; });
+  }
+  const shouldRun = vizMode && playing && !$('#nowPlaying').hidden && !document.hidden;
+  if (shouldRun && !vizRaf) vizRaf = requestAnimationFrame(drawWaveform);
+  if (!shouldRun && vizRaf) { cancelAnimationFrame(vizRaf); vizRaf = 0; }
+}
+document.addEventListener('visibilitychange', syncVisualizer);
 
 function updatePlayerUi() {
   const playing = !audio.paused && !audio.ended;
   $('#miniPlay').textContent = playing ? '⏸' : '▶';
   $('#npPlay').textContent = playing ? '⏸' : '▶';
-  $('#waveform').classList.toggle('playing', playing);
+  syncVisualizer();
 }
 
 function showCurrent({ title, subtitle, cover, kind }) {
@@ -567,45 +646,97 @@ function updateFavoriteButton() {
   $('#npFavorite').textContent = fav ? '♥' : '♡';
 }
 
-function tryPlay(src, timeoutMs = 6000) {
+function tryPlay(el, src, { timeoutMs = 6000, cors = false, startAt = 0 } = {}) {
   return new Promise((resolve, reject) => {
     let done = false;
     const finish = (fn, value) => {
       if (done) return;
       done = true;
       clearTimeout(timer);
-      audio.removeEventListener('playing', onPlaying);
-      audio.removeEventListener('error', onError);
+      el.removeEventListener('playing', onPlaying);
+      el.removeEventListener('error', onError);
+      el.removeEventListener('loadedmetadata', onMeta);
       fn(value);
     };
     const onPlaying = () => finish(resolve);
     const onError = () => finish(reject, new Error('erro na fonte'));
+    const onMeta = () => {
+      if (startAt > 0 && Number.isFinite(el.duration) && startAt < el.duration - 5) {
+        try { el.currentTime = startAt; } catch { /* segue do início */ }
+      }
+    };
     const timer = setTimeout(() => finish(reject, new Error('tempo esgotado')), timeoutMs);
-    audio.addEventListener('playing', onPlaying);
-    audio.addEventListener('error', onError);
-    audio.src = src;
-    audio.playbackRate = state.speed;
-    audio.play().catch((err) => finish(reject, err));
+    el.addEventListener('playing', onPlaying);
+    el.addEventListener('error', onError);
+    el.addEventListener('loadedmetadata', onMeta);
+    if (cors) el.crossOrigin = 'anonymous';
+    else el.removeAttribute('crossorigin');
+    el.src = src;
+    el.playbackRate = state.speed;
+    el.volume = Number($('#volume').value) / 100;
+    el.play().catch((err) => finish(reject, err));
   });
 }
 
-async function startAudio(src) {
+function stopElement(el) {
+  el.pause();
+  el.removeAttribute('src');
+  el.removeAttribute('crossorigin');
+  try { el.load(); } catch { /* elemento já vazio */ }
+}
+
+async function startAudio(src, { startAt = 0, failureMessage = '' } = {}) {
   // Página https + stream http = navegador bloqueia. Tenta a versão
   // https do mesmo endereço antes de desistir.
   const candidates = [];
   if (/^http:\/\//i.test(src)) candidates.push(src.replace(/^http:\/\//i, 'https://'));
   candidates.push(src);
+  const token = ++playToken;
+  // No máximo 2 tentativas por endereço (com visualizador, depois comum)
+  // e no máximo 2 endereços: sem loop, sem recarregar infinitamente.
   for (const candidate of candidates) {
-    try {
-      await tryPlay(candidate, candidates.length > 1 && candidate !== src ? 5000 : 9000);
-      updatePlayerUi();
-      return true;
-    } catch { /* tenta o próximo endereço */ }
+    const canVisualize = /^https:\/\//i.test(candidate) || candidate.startsWith('blob:');
+    const attempts = canVisualize && ensureVizGraph()
+      ? [{ el: vizAudio, cors: true, viz: true }, { el: plainAudio, cors: false, viz: false }]
+      : [{ el: plainAudio, cors: false, viz: false }];
+    for (const attempt of attempts) {
+      if (token !== playToken) return false; // outra reprodução assumiu
+      stopElement(attempt.el === vizAudio ? plainAudio : vizAudio);
+      try {
+        await tryPlay(attempt.el, candidate, {
+          cors: attempt.cors,
+          startAt,
+          timeoutMs: attempt.viz ? 7000 : 9000,
+        });
+        if (token !== playToken) return false;
+        if (attempt.viz && vizCtx && vizCtx.state !== 'running') {
+          // Contexto suspenso = elemento tocando mudo. Espera um pouco
+          // e, se não acordar, cai para a reprodução comum.
+          await Promise.race([
+            vizCtx.resume().catch(() => {}),
+            new Promise((r) => setTimeout(r, 800)),
+          ]);
+          if (token !== playToken) return false;
+          if (vizCtx.state !== 'running') { stopElement(attempt.el); continue; }
+        }
+        audio = attempt.el;
+        vizMode = attempt.viz;
+        updatePlayerUi();
+        return true;
+      } catch {
+        if (token !== playToken) return false;
+        stopElement(attempt.el);
+        // Sem CORS o visualizador não carrega: cai para a reprodução
+        // comum em silêncio, sem assustar com erro.
+      }
+    }
   }
-  audio.pause();
-  toast(/^http:\/\//i.test(src)
+  if (token !== playToken) return false;
+  audio = plainAudio;
+  vizMode = false;
+  toast(failureMessage || (/^http:\/\//i.test(src)
     ? 'Esta estação só transmite por link antigo (http) e o navegador bloqueia. Tente outra estação da lista.'
-    : 'Não consegui tocar agora. A fonte pode estar fora do ar — tente outra estação ou episódio.', 7000);
+    : 'Não consegui tocar agora. A fonte pode estar fora do ar — tente outra estação ou episódio.'), 7000);
   updatePlayerUi();
   return false;
 }
@@ -635,17 +766,12 @@ function playEpisode(episode) {
   const saved = history.find((h) => h.episode.id === episode.id);
   const skip = skipIntro[show.id] || 0;
   const startAt = saved && saved.position > 5 ? saved.position : skip;
-  audio.src = episode.audioUrl;
-  audio.playbackRate = state.speed;
-  const onMeta = () => {
-    if (startAt > 0 && startAt < audio.duration - 5) {
-      audio.currentTime = startAt;
-      if (!saved && skip) toast(`Pulando os primeiros ${skip}s (intro/anúncio).`);
-    }
-    audio.removeEventListener('loadedmetadata', onMeta);
-  };
-  audio.addEventListener('loadedmetadata', onMeta);
-  audio.play().catch(() => toast('Não consegui tocar o episódio agora.'));
+  startAudio(episode.audioUrl, {
+    startAt,
+    failureMessage: 'Não consegui tocar o episódio agora.',
+  }).then((ok) => {
+    if (ok && !saved && skip && startAt > 0) toast(`Pulando os primeiros ${skip}s (intro/anúncio).`);
+  });
   updatePlayerUi();
 }
 
@@ -667,23 +793,27 @@ function togglePlay() {
   // Rádio ao vivo: recarrega o stream do zero (retomar um stream
   // pausado costuma falhar). Episódio/gravação: só retoma.
   if (state.current.kind === 'radio') startAudio(state.current.item.streamUrl);
-  else audio.play().catch(() => toast('Não consegui retomar a reprodução.'));
+  else {
+    if (vizMode) ensureVizGraph();
+    audio.play().catch(() => toast('Não consegui retomar a reprodução.'));
+  }
   setTimeout(updatePlayerUi, 60);
 }
 $('#miniPlay').addEventListener('click', togglePlay);
 $('#npPlay').addEventListener('click', togglePlay);
-$('#miniOpen').addEventListener('click', () => { $('#nowPlaying').hidden = false; });
-$('#npClose').addEventListener('click', () => { $('#nowPlaying').hidden = true; });
+$('#miniOpen').addEventListener('click', () => { $('#nowPlaying').hidden = false; syncVisualizer(); });
+$('#npClose').addEventListener('click', () => { $('#nowPlaying').hidden = true; syncVisualizer(); });
 $('#npBack15').addEventListener('click', () => { audio.currentTime = Math.max(0, audio.currentTime - 15); });
 $('#npForward15').addEventListener('click', () => { audio.currentTime += 15; });
 $('#npSkipAd').addEventListener('click', () => { audio.currentTime += 30; toast('Pulou 30 segundos.'); });
 $('#npSpeed').addEventListener('click', () => {
   const speeds = [1, 1.25, 1.5, 2, 0.75];
   state.speed = speeds[(speeds.indexOf(state.speed) + 1) % speeds.length];
-  audio.playbackRate = state.speed;
+  plainAudio.playbackRate = state.speed;
+  vizAudio.playbackRate = state.speed;
   $('#npSpeed').textContent = `Velocidade ${String(state.speed).replace('.', ',')}x`;
 });
-$('#volume').addEventListener('input', (e) => { audio.volume = e.target.value / 100; });
+$('#volume').addEventListener('input', (e) => { plainAudio.volume = e.target.value / 100; vizAudio.volume = e.target.value / 100; });
 $('#npProgress').addEventListener('input', (e) => {
   if (Number.isFinite(audio.duration) && audio.duration > 0) {
     audio.currentTime = (e.target.value / 1000) * audio.duration;
@@ -700,11 +830,18 @@ $('#npDownload').addEventListener('click', () => {
   if (state.current?.kind === 'episode') downloadEpisode(state.current.item);
 });
 
-audio.addEventListener('play', updatePlayerUi);
-audio.addEventListener('pause', updatePlayerUi);
-audio.addEventListener('ended', updatePlayerUi);
+function onAudioEvent(handler) {
+  return (event) => { if (event.currentTarget === audio) handler(); };
+}
+for (const el of [plainAudio, vizAudio]) {
+  el.addEventListener('play', onAudioEvent(updatePlayerUi));
+  el.addEventListener('pause', onAudioEvent(updatePlayerUi));
+  el.addEventListener('ended', onAudioEvent(updatePlayerUi));
+  el.addEventListener('error', onAudioEvent(updatePlayerUi));
+  el.addEventListener('timeupdate', onAudioEvent(onTimeUpdate));
+}
 let lastHistorySave = 0;
-audio.addEventListener('timeupdate', () => {
+function onTimeUpdate() {
   if (Number.isFinite(audio.duration) && audio.duration > 0) {
     $('#npProgress').value = String(Math.round((audio.currentTime / audio.duration) * 1000));
     $('#npCurrent').textContent = formatTime(audio.currentTime);
@@ -724,8 +861,7 @@ audio.addEventListener('timeupdate', () => {
     save('history', history.slice(0, 30));
     renderContinue();
   }
-});
-audio.addEventListener('error', () => { updatePlayerUi(); });
+}
 
 // ---------------- Favoritos ----------------
 function toggleFavStation(station) {
@@ -984,7 +1120,7 @@ document.addEventListener('click', async (e) => {
   if (action === 'play-station') {
     const station = stationRegistry.get(id) || favorites.stations.find((s) => s.id === id)
       || myStations.find((s) => s.id === id);
-    if (station) { playStation(station); $('#nowPlaying').hidden = false; }
+    if (station) { playStation(station); $('#nowPlaying').hidden = false; syncVisualizer(); }
   }
   if (action === 'fav-station') {
     const station = stationRegistry.get(id) || favorites.stations.find((s) => s.id === id);
@@ -1012,7 +1148,7 @@ document.addEventListener('click', async (e) => {
   }
   if (action === 'play-episode') {
     const episode = episodeRegistry.get(id);
-    if (episode) { playEpisode(episode); $('#nowPlaying').hidden = false; }
+    if (episode) { playEpisode(episode); $('#nowPlaying').hidden = false; syncVisualizer(); }
   }
   if (action === 'download-episode') {
     const episode = episodeRegistry.get(id);
@@ -1032,7 +1168,7 @@ document.addEventListener('click', async (e) => {
   }
   if (action === 'play-recording') {
     const rec = await getRecording(id);
-    if (rec) { playRecording(rec); $('#nowPlaying').hidden = false; }
+    if (rec) { playRecording(rec); $('#nowPlaying').hidden = false; syncVisualizer(); }
   }
   if (action === 'download-recording') {
     const rec = await getRecording(id);
