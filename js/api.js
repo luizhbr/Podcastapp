@@ -78,8 +78,13 @@ export async function searchStations({ country = 'BR', name = '', state = '', ta
     seen.add(key);
     stations.push(station);
   }
-  // Idioma confirmado primeiro, sem-idioma depois (mantendo a ordenação).
-  stations.sort((a, b) => Number(confirmedLanguage(b, country)) - Number(confirmedLanguage(a, country)));
+  // Idioma confirmado primeiro; dentro disso, stream https primeiro —
+  // o navegador bloqueia áudio http numa página https (mixed content),
+  // então estações só-http vão para o fim, sem sumir da lista.
+  const httpsFirst = (st) => (String(st.streamUrl).startsWith('https://') ? 1 : 0);
+  stations.sort((a, b) =>
+    (Number(confirmedLanguage(b, country)) - Number(confirmedLanguage(a, country)))
+    || (httpsFirst(b) - httpsFirst(a)));
   return { stations: stations.slice(0, limit), hasMore: raw.length >= fetchLimit, nextOffset: offset + fetchLimit };
 }
 
@@ -93,7 +98,7 @@ export async function searchPodcasts(term, country = 'BR', limit = 24) {
     term, media: 'podcast', entity: 'podcast', country, limit: String(limit),
   });
   const data = await getJson(`${ITUNES}/search?${params}`);
-  return (data.results || []).map(normalizePodcast);
+  return (data.results || []).filter((p) => p.feedUrl).map(normalizePodcast);
 }
 
 function normalizePodcast(p) {
@@ -103,7 +108,7 @@ function normalizePodcast(p) {
     name: p.collectionName || p.trackName || '',
     author: p.artistName || '',
     cover: p.artworkUrl600 || p.artworkUrl100 || '',
-    feedUrl: p.feedUrl || '',
+    feedUrl: String(p.feedUrl || '').replace(/^http:\/\//i, 'https://'),
     genres: p.genres || [],
     episodeCount: p.trackCount || 0,
   };

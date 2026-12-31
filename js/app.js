@@ -121,8 +121,10 @@ function setTab(tab) {
   state.tab = tab;
   $$('.tab-panel').forEach((p) => { p.hidden = p.dataset.panel !== tab; });
   $$('.bottom-nav button').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
-  window.scrollTo({ top: 0, behavior: 'smooth' });
+  window.scrollTo({ top: 0 });
   if (tab === 'biblioteca') renderLibrary();
+  if (tab === 'radio' && !state.radioLoaded) { state.radioLoaded = true; loadRadio(true); loadRadioCount(); }
+  if (tab === 'podcasts' && !state.podcastsLoaded) { state.podcastsLoaded = true; loadPodcastsDefault(); }
 }
 $$('.bottom-nav button').forEach((b) => b.addEventListener('click', () => setTab(b.dataset.tab)));
 $$('[data-goto]').forEach((b) => b.addEventListener('click', () => setTab(b.dataset.goto)));
@@ -160,7 +162,10 @@ function applyCountry(country) {
 $$('.chip-country').forEach((b) => b.addEventListener('click', async () => {
   if (b.dataset.country === state.country) return;
   applyCountry(b.dataset.country);
-  await Promise.allSettled([loadHome(), loadRadio(true), loadPodcastsDefault()]);
+  const jobs = [loadHome()];
+  if (state.radioLoaded) jobs.push(loadRadio(true), loadRadioCount());
+  if (state.podcastsLoaded) jobs.push(loadPodcastsDefault());
+  await Promise.allSettled(jobs);
   toast(state.country === 'BR' ? 'Brasil · Português' : 'EUA · Inglês');
 }));
 
@@ -434,15 +439,47 @@ function updateFavoriteButton() {
   $('#npFavorite').textContent = fav ? '♥' : '♡';
 }
 
+function tryPlay(src, timeoutMs = 6000) {
+  return new Promise((resolve, reject) => {
+    let done = false;
+    const finish = (fn, value) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      audio.removeEventListener('playing', onPlaying);
+      audio.removeEventListener('error', onError);
+      fn(value);
+    };
+    const onPlaying = () => finish(resolve);
+    const onError = () => finish(reject, new Error('erro na fonte'));
+    const timer = setTimeout(() => finish(reject, new Error('tempo esgotado')), timeoutMs);
+    audio.addEventListener('playing', onPlaying);
+    audio.addEventListener('error', onError);
+    audio.src = src;
+    audio.playbackRate = state.speed;
+    audio.play().catch((err) => finish(reject, err));
+  });
+}
+
 async function startAudio(src) {
-  audio.src = src;
-  audio.playbackRate = state.speed;
-  try {
-    await audio.play();
-  } catch {
-    toast('Não consegui tocar agora. A fonte pode estar fora do ar — tente outra estação ou episódio.');
+  // Página https + stream http = navegador bloqueia. Tenta a versão
+  // https do mesmo endereço antes de desistir.
+  const candidates = [];
+  if (/^http:\/\//i.test(src)) candidates.push(src.replace(/^http:\/\//i, 'https://'));
+  candidates.push(src);
+  for (const candidate of candidates) {
+    try {
+      await tryPlay(candidate, candidates.length > 1 && candidate !== src ? 5000 : 9000);
+      updatePlayerUi();
+      return true;
+    } catch { /* tenta o próximo endereço */ }
   }
+  audio.pause();
+  toast(/^http:\/\//i.test(src)
+    ? 'Esta estação só transmite por link antigo (http) e o navegador bloqueia. Tente outra estação da lista.'
+    : 'Não consegui tocar agora. A fonte pode estar fora do ar — tente outra estação ou episódio.', 7000);
   updatePlayerUi();
+  return false;
 }
 
 function playStation(station) {
@@ -498,8 +535,11 @@ function playRecording(rec) {
 
 function togglePlay() {
   if (!state.current) return;
-  if (audio.paused) audio.play().catch(() => toast('Não consegui retomar a reprodução.'));
-  else audio.pause();
+  if (!audio.paused) { audio.pause(); setTimeout(updatePlayerUi, 60); return; }
+  // Rádio ao vivo: recarrega o stream do zero (retomar um stream
+  // pausado costuma falhar). Episódio/gravação: só retoma.
+  if (state.current.kind === 'radio') startAudio(state.current.item.streamUrl);
+  else audio.play().catch(() => toast('Não consegui retomar a reprodução.'));
   setTimeout(updatePlayerUi, 60);
 }
 $('#miniPlay').addEventListener('click', togglePlay);
@@ -557,9 +597,7 @@ audio.addEventListener('timeupdate', () => {
     renderContinue();
   }
 });
-audio.addEventListener('error', () => {
-  if (state.current) toast('A fonte parou de responder. Tente de novo ou escolha outra.');
-});
+audio.addEventListener('error', () => { updatePlayerUi(); });
 
 // ---------------- Favoritos ----------------
 function toggleFavStation(station) {
@@ -936,6 +974,3 @@ applyCountry(state.country);
 renderCategories();
 setTab('inicio');
 loadHome();
-loadRadio(true);
-loadRadioCount();
-loadPodcastsDefault();
