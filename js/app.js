@@ -920,10 +920,15 @@ installButton?.addEventListener('click', async () => {
 });
 refreshInstallButton();
 
+// Limpeza temporária: remove service worker/cache antigos que possam
+// prender o app numa versão anterior no aparelho.
 if ('serviceWorker' in navigator) {
-  window.addEventListener('load', () => {
-    navigator.serviceWorker.register('sw.js').catch(() => { /* app segue sem cache offline */ });
-  });
+  navigator.serviceWorker.getRegistrations()
+    .then((regs) => Promise.all(regs.map((r) => r.unregister())))
+    .catch(() => {});
+  if ('caches' in window) {
+    caches.keys().then((keys) => Promise.all(keys.map((k) => caches.delete(k)))).catch(() => {});
+  }
 }
 
 // ---------------- Início ----------------
