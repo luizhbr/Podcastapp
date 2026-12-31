@@ -920,9 +920,6 @@ installButton?.addEventListener('click', async () => {
 });
 refreshInstallButton();
 
-// Reforço contra pinch-zoom em navegadores que ignoram user-scalable.
-document.addEventListener('gesturestart', (event) => event.preventDefault(), { passive: false });
-
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('sw.js').catch(() => { /* app segue sem cache offline */ });

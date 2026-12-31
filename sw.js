@@ -1,6 +1,6 @@
 // Service worker do Agregador — cache só do app shell.
 // Streams de rádio, áudio de podcast e respostas das APIs nunca são cacheados.
-const CACHE = 'agregador-shell-v1';
+const CACHE = 'agregador-shell-v3';
 const SHELL = [
   './',
   'index.html',
