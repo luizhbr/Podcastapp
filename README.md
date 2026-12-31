@@ -43,6 +43,8 @@ e modo escuro para conforto visual à noite. Interface 100% em português brasil
 - **Modo escuro** (cinza bem escuro `#141519`) com botão lua/sol: segue o tema
   do aparelho por padrão e lembra da sua escolha
 - Player único com mini-player e tela “Tocando agora” com waveform decorativa
+- **App instalável no celular (PWA)** e layout fixo de tela cheia no mobile,
+  sem zoom de pinça (ver seção abaixo)
 - Localização PT-BR: país sempre “Brasil”/“Estados Unidos”, tags e gêneros
   traduzidos, números no formato brasileiro
 
@@ -64,6 +66,23 @@ do computador ou do celular na mesma rede.
 
 > Abrir o `index.html` direto pelo arquivo (`file://`) pode bloquear os
 > módulos JavaScript em alguns navegadores; prefira o servidor local acima.
+
+## Instalar no celular (PWA)
+
+O app publicado é um **PWA instalável**: funciona como aplicativo fixo no
+celular, em tela cheia, sem barra do navegador e **sem zoom de pinça**
+(layout travado na largura do aparelho, como um app nativo).
+
+1. Abra o link público do app no **Chrome do Android**.
+2. Toque no botão **“⬇ Instalar app”** na tela inicial do app — ou no menu
+   **⋮** do Chrome → **“Instalar app”** / **“Adicionar à tela inicial”**.
+3. Confirme: o ícone **Agregador** aparece na tela inicial e abre em tela
+   cheia (modo standalone, retrato).
+
+Depois de instalado, o botão de instalar some. O service worker guarda só a
+“casca” do app (HTML/CSS/JS/ícones) para abrir rápido e funcionar a interface
+sem internet; **streams de rádio, áudio de podcast e respostas das APIs nunca
+são cacheados** — o conteúdo continua vindo direto da fonte.
 
 ## Fontes de dados (públicas, sem chave)
 
@@ -93,6 +112,9 @@ de carregamento, erro e vazio. O áudio é reproduzido direto da fonte.
 ```
 agregador-radio-podcast/
 ├── index.html          # estrutura das telas e do player
+├── manifest.webmanifest # PWA: nome, ícones, tela cheia standalone
+├── sw.js               # service worker (cache só da casca do app)
+├── icons/              # ícones 192/512, maskable e Apple touch
 ├── css/
 │   └── styles.css      # visual neo-brutalista, claro e dark
 ├── js/

@@ -132,6 +132,8 @@ function applyTheme(theme) {
   document.documentElement.dataset.theme = theme;
   $('#themeToggle').textContent = theme === 'dark' ? '☀️' : '🌙';
   $('#themeToggle').setAttribute('aria-label', theme === 'dark' ? 'Modo claro' : 'Modo escuro');
+  const themeColor = $('#themeColor');
+  if (themeColor) themeColor.content = theme === 'dark' ? '#141519' : '#fff8ec';
 }
 applyTheme(document.documentElement.dataset.theme || 'light');
 $('#themeToggle').addEventListener('click', () => {
@@ -161,6 +163,8 @@ $$('.chip-country').forEach((b) => b.addEventListener('click', async () => {
   await Promise.allSettled([loadHome(), loadRadio(true), loadPodcastsDefault()]);
   toast(state.country === 'BR' ? 'Brasil · Português' : 'EUA · Inglês');
 }));
+
+
 
 // ---------------- Início ----------------
 function renderCategories() {
@@ -883,6 +887,47 @@ document.addEventListener('click', async (e) => {
     if (confirm('Apagar esta gravação?')) { await recordingsDb.remove(id); renderLibrary(); }
   }
 });
+
+
+// ---------------- PWA: instalar + tela fixa ----------------
+let deferredInstallPrompt = null;
+const installButton = $('#installApp');
+const isStandalone = () => window.matchMedia('(display-mode: standalone)').matches
+  || window.navigator.standalone === true;
+
+function refreshInstallButton() {
+  if (installButton) installButton.hidden = isStandalone();
+}
+window.addEventListener('beforeinstallprompt', (event) => {
+  event.preventDefault();
+  deferredInstallPrompt = event;
+  refreshInstallButton();
+});
+window.addEventListener('appinstalled', () => {
+  deferredInstallPrompt = null;
+  refreshInstallButton();
+  toast('App instalado! Abra pelo ícone na tela inicial.');
+});
+installButton?.addEventListener('click', async () => {
+  if (deferredInstallPrompt) {
+    deferredInstallPrompt.prompt();
+    const choice = await deferredInstallPrompt.userChoice.catch(() => null);
+    deferredInstallPrompt = null;
+    if (choice?.outcome === 'accepted') refreshInstallButton();
+    return;
+  }
+  toast('Para instalar: toque no menu ⋮ do Chrome e escolha “Instalar app” ou “Adicionar à tela inicial”.', 8000);
+});
+refreshInstallButton();
+
+// Reforço contra pinch-zoom em navegadores que ignoram user-scalable.
+document.addEventListener('gesturestart', (event) => event.preventDefault(), { passive: false });
+
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('sw.js').catch(() => { /* app segue sem cache offline */ });
+  });
+}
 
 // ---------------- Início ----------------
 applyCountry(state.country);
