@@ -15,10 +15,20 @@ e modo escuro para conforto visual à noite. Interface 100% em português brasil
 - Catálogo com milhares de estações (mais de 2.700 só no Brasil), incluindo
   **rádios locais de cidades pequenas**
 - **Busca por cidade ou nome** da estação (ex.: “Anápolis”, “Itaperuna”)
-- **Filtro por estado** (27 estados do Brasil; no modo EUA, estados americanos)
-- Alternância **Brasil · Português** / **EUA · Inglês**: estações sem idioma
-  cadastrado entram (é o caso de muitas rádios locais), mas estação
-  explicitamente em outro idioma fica fora
+- **Categorias por estado**: grade rolável de chips com os **27 estados do
+  Brasil** (com UF) e os **50 estados dos EUA + DC**; tocar filtra, tocar de
+  novo limpa. Atalhos “Estados do Brasil” e “Estados dos EUA” na tela inicial
+- Alternância **Brasil · Português** / **EUA · Inglês** / **🌎 Espanhol**:
+  nos dois primeiros, estações sem idioma cadastrado entram (é o caso de
+  muitas rádios locais), mas estação explicitamente em outro idioma fica
+  fora. No modo Espanhol entram estações em espanhol de qualquer país
+  (México, EUA, Espanha, Colômbia…), com busca por cidade (ex.: “Miami”)
+- **🔥 Reggaeton** e **🤠 Peso Pluma & Corridos** em destaque na tela
+  inicial, mais chips de gênero no modo Espanhol (regional mexicano, urbano,
+  salsa, bachata). Não existe estação oficial do Peso Pluma na base: a
+  categoria junta as rádios de **corridos/tumbado**, o gênero dele, onde ele
+  toca. O filtro de idioma espanhol tira do topo as rádios de charts de
+  outros países que também usam a tag reggaeton
 - Categorias (notícias, música, esporte, sertanejo, rock, gospel…), ordenação
   por mais ouvidas ou A–Z e botão **Carregar mais**
 - Seção de **rádios locais** do interior na tela inicial

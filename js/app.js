@@ -1,33 +1,57 @@
 // Agregador de Rádio e Podcast — lógica principal (PT-BR)
 import { $, $$, escapeHtml, formatNumber, formatTime, formatBytes, formatDate, countryName, translateTags, initials, safeFileName } from './utils.js';
 import { load, save, recordingsDb } from './storage.js';
-import { searchStations, countStations, searchPodcasts, podcastEpisodes } from './api.js';
+import { searchStations, searchGenreStations, countStations, searchPodcasts, podcastEpisodes } from './api.js';
 
 const audio = $('#audio');
 
-const BR_STATES = ['Acre', 'Alagoas', 'Amapá', 'Amazonas', 'Bahia', 'Ceará', 'Distrito Federal',
-  'Espírito Santo', 'Goiás', 'Maranhão', 'Mato Grosso', 'Mato Grosso do Sul', 'Minas Gerais',
-  'Pará', 'Paraíba', 'Paraná', 'Pernambuco', 'Piauí', 'Rio de Janeiro', 'Rio Grande do Norte',
-  'Rio Grande do Sul', 'Rondônia', 'Roraima', 'Santa Catarina', 'São Paulo', 'Sergipe', 'Tocantins'];
-const US_STATES = ['Alabama', 'Alaska', 'Arizona', 'Arkansas', 'California', 'Colorado', 'Connecticut',
-  'Delaware', 'Florida', 'Georgia', 'Hawaii', 'Idaho', 'Illinois', 'Indiana', 'Iowa', 'Kansas',
-  'Kentucky', 'Louisiana', 'Maine', 'Maryland', 'Massachusetts', 'Michigan', 'Minnesota',
-  'Mississippi', 'Missouri', 'Montana', 'Nebraska', 'Nevada', 'New Hampshire', 'New Jersey',
-  'New Mexico', 'New York', 'North Carolina', 'North Dakota', 'Ohio', 'Oklahoma', 'Oregon',
-  'Pennsylvania', 'Rhode Island', 'South Carolina', 'South Dakota', 'Tennessee', 'Texas', 'Utah',
-  'Vermont', 'Virginia', 'Washington', 'West Virginia', 'Wisconsin', 'Wyoming'];
+// Estados com sigla: a grade de chips mostra "MG · Minas Gerais" etc.
+const BR_STATES = [
+  ['AC', 'Acre'], ['AL', 'Alagoas'], ['AP', 'Amapá'], ['AM', 'Amazonas'], ['BA', 'Bahia'],
+  ['CE', 'Ceará'], ['DF', 'Distrito Federal'], ['ES', 'Espírito Santo'], ['GO', 'Goiás'],
+  ['MA', 'Maranhão'], ['MT', 'Mato Grosso'], ['MS', 'Mato Grosso do Sul'], ['MG', 'Minas Gerais'],
+  ['PA', 'Pará'], ['PB', 'Paraíba'], ['PR', 'Paraná'], ['PE', 'Pernambuco'], ['PI', 'Piauí'],
+  ['RJ', 'Rio de Janeiro'], ['RN', 'Rio Grande do Norte'], ['RS', 'Rio Grande do Sul'],
+  ['RO', 'Rondônia'], ['RR', 'Roraima'], ['SC', 'Santa Catarina'], ['SP', 'São Paulo'],
+  ['SE', 'Sergipe'], ['TO', 'Tocantins'],
+];
+const US_STATES = [
+  ['AL', 'Alabama'], ['AK', 'Alaska'], ['AZ', 'Arizona'], ['AR', 'Arkansas'], ['CA', 'California'],
+  ['CO', 'Colorado'], ['CT', 'Connecticut'], ['DE', 'Delaware'], ['DC', 'District of Columbia'],
+  ['FL', 'Florida'], ['GA', 'Georgia'], ['HI', 'Hawaii'], ['ID', 'Idaho'], ['IL', 'Illinois'],
+  ['IN', 'Indiana'], ['IA', 'Iowa'], ['KS', 'Kansas'], ['KY', 'Kentucky'], ['LA', 'Louisiana'],
+  ['ME', 'Maine'], ['MD', 'Maryland'], ['MA', 'Massachusetts'], ['MI', 'Michigan'],
+  ['MN', 'Minnesota'], ['MS', 'Mississippi'], ['MO', 'Missouri'], ['MT', 'Montana'],
+  ['NE', 'Nebraska'], ['NV', 'Nevada'], ['NH', 'New Hampshire'], ['NJ', 'New Jersey'],
+  ['NM', 'New Mexico'], ['NY', 'New York'], ['NC', 'North Carolina'], ['ND', 'North Dakota'],
+  ['OH', 'Ohio'], ['OK', 'Oklahoma'], ['OR', 'Oregon'], ['PA', 'Pennsylvania'],
+  ['RI', 'Rhode Island'], ['SC', 'South Carolina'], ['SD', 'South Dakota'], ['TN', 'Tennessee'],
+  ['TX', 'Texas'], ['UT', 'Utah'], ['VT', 'Vermont'], ['VA', 'Virginia'], ['WA', 'Washington'],
+  ['WV', 'West Virginia'], ['WI', 'Wisconsin'], ['WY', 'Wyoming'],
+];
 const CATEGORIES = [
   { label: '📰 Notícias', tag: 'news' }, { label: '🎵 Música', tag: 'music' },
   { label: '⚽ Esporte', tag: 'sports' }, { label: '🤠 Sertanejo', tag: 'sertanejo' },
   { label: '🎸 Rock', tag: 'rock' }, { label: '🙏 Gospel', tag: 'gospel' },
   { label: '😂 Comédia', tag: 'comedy' }, { label: '🎷 Jazz', tag: 'jazz' },
 ];
+// Gêneros do modo Espanhol. "Regional mexicano" usa a tag "regional"
+// filtrada por espanhol (a tag literal retorna zero na base).
+const ES_GENRES = [
+  { label: '🔥 Reggaeton', genre: 'reggaeton' },
+  { label: '🤠 Peso Pluma & Corridos', genre: 'corridos' },
+  { label: '🎺 Regional mexicano', genre: 'regional' },
+  { label: '🌆 Urbano', genre: 'urbano' },
+  { label: '💃 Salsa', genre: 'salsa' },
+  { label: '🌴 Bachata', genre: 'bachata' },
+];
+const MODE_LABELS = { BR: 'Brasil · Português', US: 'EUA · Inglês', ES: 'Espanhol' };
 
 const state = {
   country: load('country', 'BR'),
   tab: 'inicio',
   library: 'favoritos',
-  radio: { query: '', state: '', sort: 'clickcount', tag: '', offset: 0, hasMore: false, loading: false },
+  radio: { query: '', state: '', sort: 'clickcount', tag: '', genre: '', offset: 0, hasMore: false, loading: false },
   current: null, // { kind: 'radio'|'episode'|'recording', item, show }
   currentPodcast: null,
   episodes: [],
@@ -152,33 +176,119 @@ function applyCountry(country) {
     b.classList.toggle('active', active);
     b.setAttribute('aria-pressed', String(active));
   });
-  const states = country === 'BR' ? BR_STATES : US_STATES;
-  $('#stateSelect').innerHTML = '<option value="">Todos os estados</option>'
-    + states.map((s) => `<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`).join('');
-  state.radio = { query: '', state: '', sort: 'clickcount', tag: '', offset: 0, hasMore: false, loading: false };
+  state.radio = { query: '', state: '', sort: 'clickcount', tag: '', genre: '', offset: 0, hasMore: false, loading: false };
   $('#radioSearchInput').value = '';
+  $('#radioSearchInput').placeholder = country === 'ES'
+    ? 'Busque por cidade ou rádio — ex.: Miami, Los Ángeles'
+    : 'Busque por cidade ou rádio — ex.: Anápolis';
   $('#sortSelect').value = 'clickcount';
+  renderStateChips();
+  renderGenreChips();
+  renderCategories();
 }
-$$('.chip-country').forEach((b) => b.addEventListener('click', async () => {
-  if (b.dataset.country === state.country) return;
-  applyCountry(b.dataset.country);
+
+// Grade de estados (BR: 27 com UF; EUA: 50 + DC). No modo Espanhol some.
+function renderStateChips() {
+  const box = $('#stateChips');
+  const wrap = $('#stateChipsWrap');
+  if (state.country === 'ES') { wrap.hidden = true; box.innerHTML = ''; return; }
+  wrap.hidden = false;
+  $('#stateChipsTitle').textContent = state.country === 'BR' ? 'Estados do Brasil' : 'Estados dos EUA';
+  const states = state.country === 'BR' ? BR_STATES : US_STATES;
+  box.innerHTML = `<button type="button" class="chip chip-state ${!state.radio.state ? 'active' : ''}" data-state="">Todos</button>`
+    + states.map(([uf, name]) => `<button type="button" class="chip chip-state ${state.radio.state === name ? 'active' : ''}"
+        data-state="${escapeHtml(name)}" aria-pressed="${state.radio.state === name}">${uf} · ${escapeHtml(name)}</button>`).join('');
+  $$('#stateChips [data-state]').forEach((b) => b.addEventListener('click', () => {
+    // Tocar no estado já selecionado limpa o filtro.
+    state.radio.state = state.radio.state === b.dataset.state ? '' : b.dataset.state;
+    state.radio.genre = ''; state.radio.tag = '';
+    renderStateChips(); renderGenreChips();
+    loadRadio(true);
+  }));
+}
+
+// Chips de gênero — só no modo Espanhol.
+function renderGenreChips() {
+  const box = $('#genreChips');
+  const wrap = $('#genreChipsWrap');
+  if (state.country !== 'ES') { wrap.hidden = true; box.innerHTML = ''; return; }
+  wrap.hidden = false;
+  box.innerHTML = ES_GENRES.map((g) => `<button type="button" class="chip ${state.radio.genre === g.genre ? 'active' : ''}"
+      data-genre="${g.genre}" aria-pressed="${state.radio.genre === g.genre}">${g.label}</button>`).join('');
+  $$('#genreChips [data-genre]').forEach((b) => b.addEventListener('click', () => {
+    state.radio.genre = state.radio.genre === b.dataset.genre ? '' : b.dataset.genre;
+    state.radio.tag = ''; state.radio.query = ''; state.radio.state = '';
+    $('#radioSearchInput').value = '';
+    renderGenreChips(); renderStateChips();
+    loadRadio(true);
+  }));
+}
+
+async function switchMode(country) {
+  if (country === state.country) return;
+  applyCountry(country);
   const jobs = [loadHome()];
   if (state.radioLoaded) jobs.push(loadRadio(true), loadRadioCount());
   if (state.podcastsLoaded) jobs.push(loadPodcastsDefault());
   await Promise.allSettled(jobs);
-  toast(state.country === 'BR' ? 'Brasil · Português' : 'EUA · Inglês');
+  toast(MODE_LABELS[state.country]);
+}
+$$('.chip-country').forEach((b) => b.addEventListener('click', () => switchMode(b.dataset.country)));
+
+// Atalhos do Início: estados BR/EUA, Reggaeton e Peso Pluma & Corridos.
+$$('[data-explore]').forEach((b) => b.addEventListener('click', async () => {
+  const target = b.dataset.explore;
+  if (target === 'states-br' || target === 'states-us') {
+    await switchMode(target === 'states-br' ? 'BR' : 'US');
+    state.radioLoaded = true;
+    setTab('radio');
+    $('#stateChipsWrap').scrollIntoView({ block: 'start' });
+    if (!state.radio.state && !state.radio.query) loadRadio(true);
+    loadRadioCount();
+    return;
+  }
+  // reggaeton | corridos
+  await switchMode('ES');
+  state.radio.genre = target;
+  state.radio.tag = ''; state.radio.query = ''; state.radio.state = '';
+  $('#radioSearchInput').value = '';
+  renderGenreChips();
+  state.radioLoaded = true;
+  setTab('radio');
+  loadRadio(true);
+  loadRadioCount();
+  if (target === 'corridos') {
+    toast('Rádios de corridos/tumbado — o gênero do Peso Pluma. Não é uma estação oficial dele.', 6500);
+  }
 }));
 
 
 
 // ---------------- Início ----------------
 function renderCategories() {
+  if (state.country === 'ES') {
+    $('#categoryChips').innerHTML = ES_GENRES
+      .map((g) => `<button type="button" class="chip" data-genre-cat="${g.genre}">${g.label}</button>`).join('');
+    $$('#categoryChips [data-genre-cat]').forEach((b) => b.addEventListener('click', () => {
+      state.radio.genre = b.dataset.genreCat;
+      state.radio.tag = ''; state.radio.query = ''; state.radio.state = '';
+      $('#radioSearchInput').value = '';
+      renderGenreChips();
+      state.radioLoaded = true;
+      setTab('radio');
+      loadRadio(true);
+    }));
+    return;
+  }
   $('#categoryChips').innerHTML = CATEGORIES
     .map((c) => `<button type="button" class="chip" data-category="${c.tag}">${c.label}</button>`).join('');
   $$('#categoryChips [data-category]').forEach((b) => b.addEventListener('click', () => {
     state.radio.tag = b.dataset.category;
+    state.radio.genre = '';
     state.radio.query = ''; state.radio.state = '';
-    $('#radioSearchInput').value = ''; $('#stateSelect').value = '';
+    $('#radioSearchInput').value = '';
+    renderStateChips();
+    state.radioLoaded = true;
     setTab('radio');
     loadRadio(true);
   }));
@@ -206,12 +316,22 @@ async function loadHome() {
   $('#homeLocalStations').innerHTML = skeletons(4);
   $('#homePodcasts').innerHTML = skeletons(4);
   renderContinue();
+  const isEs = state.country === 'ES';
+  $('#homeLocalTitle').textContent = isEs ? '🤠 Peso Pluma & Corridos' : 'Rádios locais';
+  $('#homeLocalSub').textContent = isEs
+    ? 'Rádios de corridos e tumbado, o gênero do Peso Pluma (não é estação oficial dele).'
+    : 'Estações do interior, fora das capitais.';
   const localState = state.country === 'BR' ? 'Minas Gerais' : 'Ohio';
-  const podcastTerm = state.country === 'BR' ? 'jornalismo' : 'news';
+  const podcastTerm = isEs ? 'podcast' : state.country === 'BR' ? 'jornalismo' : 'news';
+  const podcastCountry = isEs ? 'MX' : state.country;
   const [top, local, podcasts] = await Promise.allSettled([
-    searchStations({ country: state.country, limit: 6 }),
-    searchStations({ country: state.country, state: localState, limit: 6, offset: 24 }),
-    searchPodcasts(podcastTerm, state.country, 6),
+    isEs
+      ? searchStations({ country: '', language: 'spanish', limit: 6 })
+      : searchStations({ country: state.country, limit: 6 }),
+    isEs
+      ? searchGenreStations('corridos', { limit: 6 })
+      : searchStations({ country: state.country, state: localState, limit: 6, offset: 24 }),
+    searchPodcasts(podcastTerm, podcastCountry, 6),
   ]);
   $('#homeStations').innerHTML = top.status === 'fulfilled' && top.value.stations.length
     ? top.value.stations.map(stationCard).join('')
@@ -231,21 +351,26 @@ async function loadRadio(reset = false) {
   const list = $('#radioList');
   if (reset) { state.radio.offset = 0; list.innerHTML = skeletons(); }
   try {
-    const { stations, hasMore, nextOffset } = await searchStations({
-      country: state.country,
-      name: state.radio.query,
-      state: state.radio.state,
-      tag: state.radio.tag,
-      order: state.radio.sort,
-      offset: state.radio.offset,
-      limit: 40,
-    });
+    const isEs = state.country === 'ES';
+    const result = state.radio.genre
+      ? await searchGenreStations(state.radio.genre, { limit: 40, offset: state.radio.offset })
+      : await searchStations({
+        country: isEs ? '' : state.country,
+        language: isEs ? 'spanish' : '',
+        name: state.radio.query,
+        state: state.radio.state,
+        tag: state.radio.tag,
+        order: state.radio.sort,
+        offset: state.radio.offset,
+        limit: 40,
+      });
+    const { stations, hasMore, nextOffset } = result;
     state.radio.hasMore = hasMore;
     state.radio.offset = nextOffset;
     const html = stations.map(stationCard).join('');
     if (reset) {
       list.innerHTML = html || emptyBox(state.radio.query
-        ? `Nenhuma estação encontrada para “${state.radio.query}” no filtro ${state.country === 'BR' ? 'Brasil · Português' : 'EUA · Inglês'}. Tente outra cidade ou limpe os filtros.`
+        ? `Nenhuma estação encontrada para “${state.radio.query}” no filtro ${MODE_LABELS[state.country]}. Tente outra cidade ou limpe os filtros.`
         : 'Nenhuma estação encontrada com esses filtros.');
     } else if (html) {
       list.insertAdjacentHTML('beforeend', html);
@@ -262,21 +387,24 @@ async function loadRadio(reset = false) {
 async function loadRadioCount() {
   try {
     const total = await countStations(state.country);
-    $('#radioCount').textContent = `${formatNumber(total)} estações no catálogo (${countryName(state.country)}). Busque pela sua cidade!`;
+    $('#radioCount').textContent = state.country === 'ES'
+      ? `${formatNumber(total)} estações em espanhol no catálogo (México, EUA, Espanha…). Busque por cidade ou escolha um gênero!`
+      : `${formatNumber(total)} estações no catálogo (${countryName(state.country)}). Busque pela sua cidade ou escolha um estado!`;
   } catch { $('#radioCount').textContent = ''; }
 }
 
 $('#radioSearchForm').addEventListener('submit', (e) => {
   e.preventDefault();
   state.radio.query = $('#radioSearchInput').value.trim();
-  state.radio.tag = '';
+  state.radio.tag = ''; state.radio.genre = '';
+  renderGenreChips();
   loadRadio(true);
 });
-$('#stateSelect').addEventListener('change', (e) => { state.radio.state = e.target.value; loadRadio(true); });
 $('#sortSelect').addEventListener('change', (e) => { state.radio.sort = e.target.value; loadRadio(true); });
 $('#clearRadioFilters').addEventListener('click', () => {
-  state.radio.query = ''; state.radio.state = ''; state.radio.tag = '';
-  $('#radioSearchInput').value = ''; $('#stateSelect').value = '';
+  state.radio.query = ''; state.radio.state = ''; state.radio.tag = ''; state.radio.genre = '';
+  $('#radioSearchInput').value = '';
+  renderStateChips(); renderGenreChips();
   loadRadio(true);
 });
 $('#loadMoreStations').addEventListener('click', () => loadRadio(false));
@@ -289,7 +417,7 @@ $('#addStationForm').addEventListener('submit', (e) => {
   if (!/^https?:\/\//i.test(url)) { toast('Informe um link válido, começando com http:// ou https://'); return; }
   myStations.unshift({
     id: `minha-${Date.now()}`, kind: 'radio', name, streamUrl: url, cover: '',
-    state: city, countryCode: state.country, tags: 'local', codec: '', bitrate: 0,
+    state: city, countryCode: state.country === 'ES' ? '' : state.country, tags: 'local', codec: '', bitrate: 0,
   });
   save('myStations', myStations);
   e.target.reset();
@@ -304,7 +432,7 @@ async function loadPodcastsDefault() {
   $('#podcastList').innerHTML = skeletons();
   try {
     const term = state.country === 'BR' ? 'podcast brasil' : 'podcast';
-    const podcasts = await searchPodcasts(term, state.country, 24);
+    const podcasts = await searchPodcasts(term, state.country === 'ES' ? 'MX' : state.country, 24);
     $('#podcastList').innerHTML = podcasts.length
       ? podcasts.map(podcastCard).join('')
       : emptyBox('Nenhum podcast encontrado.');
@@ -321,7 +449,7 @@ $('#podcastSearchForm').addEventListener('submit', async (e) => {
   $('#podcastList').hidden = false;
   $('#podcastList').innerHTML = skeletons();
   try {
-    const podcasts = await searchPodcasts(term, state.country, 24);
+    const podcasts = await searchPodcasts(term, state.country === 'ES' ? 'MX' : state.country, 24);
     $('#podcastList').innerHTML = podcasts.length
       ? podcasts.map(podcastCard).join('')
       : emptyBox(`Nenhum podcast encontrado para “${term}”.`);

@@ -68,7 +68,8 @@ const TAG_MAP = {
   local: 'local', community: 'comunidade', variety: 'variedades', youth: 'jovem',
   chr: 'sucessos', 'top 40': 'sucessos', dance: 'dance', electronic: 'eletrônica',
   funk: 'funk', pagode: 'pagode', samba: 'samba', forro: 'forró', axe: 'axé',
-  reggae: 'reggae', metal: 'metal', blues: 'blues', soul: 'soul', 'hip hop': 'hip hop',
+  reggae: 'reggae', reggaeton: 'reggaeton', corridos: 'corridos',
+  tumbado: 'tumbado', regional: 'regional', urbano: 'urbano', salsa: 'salsa', bachata: 'bachata', metal: 'metal', blues: 'blues', soul: 'soul', 'hip hop': 'hip hop',
   rap: 'rap', latino: 'latino', internacional: 'internacional', nacional: 'nacional',
 };
 

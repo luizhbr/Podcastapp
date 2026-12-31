@@ -23,7 +23,7 @@
       } catch (e) { document.documentElement.dataset.theme = 'light'; }
     })();
   </script>
-  <link rel="stylesheet" href="css/styles.css?v=5">
+  <link rel="stylesheet" href="css/styles.css?v=6">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect x='6' y='6' width='88' height='88' rx='22' fill='%23C6F135' stroke='%23141414' stroke-width='7'/%3E%3Ccircle cx='50' cy='58' r='13' fill='%236C3BFF' stroke='%23141414' stroke-width='6'/%3E%3Cpath d='M30 42a28 28 0 0 1 40 0M20 30a42 42 0 0 1 60 0' fill='none' stroke='%23141414' stroke-width='7' stroke-linecap='round'/%3E%3C/svg%3E">
 </head>
 <body>
@@ -38,6 +38,7 @@
     <div class="country-switch" role="group" aria-label="País e idioma">
       <button type="button" data-country="BR" class="chip chip-country">Brasil · Português</button>
       <button type="button" data-country="US" class="chip chip-country">EUA · Inglês</button>
+      <button type="button" data-country="ES" class="chip chip-country">🌎 Espanhol</button>
     </div>
     <button type="button" id="themeToggle" class="icon-btn" aria-label="Alternar modo escuro">🌙</button>
   </header>
@@ -61,14 +62,34 @@
         <div id="continueList" class="list"></div>
       </div>
 
+      <h2 class="section-title">Explorar</h2>
+      <div class="explore-grid">
+        <button type="button" class="card explore-card" data-explore="states-br">
+          <strong>🇧🇷 Estados do Brasil</strong>
+          <small>Rádios dos 27 estados, da capital ao interior</small>
+        </button>
+        <button type="button" class="card explore-card" data-explore="states-us">
+          <strong>🇺🇸 Estados dos EUA</strong>
+          <small>Os 50 estados + DC, incluindo Ohio</small>
+        </button>
+        <button type="button" class="card explore-card" data-explore="reggaeton">
+          <strong>🔥 Reggaeton</strong>
+          <small>Rádios em espanhol de reggaeton e urbano</small>
+        </button>
+        <button type="button" class="card explore-card" data-explore="corridos">
+          <strong>🤠 Peso Pluma &amp; Corridos</strong>
+          <small>Rádios de corridos/tumbado, o gênero dele</small>
+        </button>
+      </div>
+
       <h2 class="section-title">Categorias</h2>
       <div id="categoryChips" class="chips"></div>
 
       <h2 class="section-title">Rádios em destaque</h2>
       <div id="homeStations" class="grid"></div>
 
-      <h2 class="section-title">Rádios locais</h2>
-      <p class="section-sub">Estações do interior, fora das capitais.</p>
+      <h2 class="section-title" id="homeLocalTitle">Rádios locais</h2>
+      <p class="section-sub" id="homeLocalSub">Estações do interior, fora das capitais.</p>
       <div id="homeLocalStations" class="grid"></div>
 
       <h2 class="section-title">Podcasts recomendados</h2>
@@ -83,10 +104,15 @@
         <input id="radioSearchInput" type="search" placeholder="Busque por cidade ou rádio — ex.: Anápolis" aria-label="Buscar rádio por cidade ou nome">
         <button type="submit" class="btn btn-lime">Buscar</button>
       </form>
+      <div id="stateChipsWrap">
+        <h2 class="section-title" id="stateChipsTitle">Estados do Brasil</h2>
+        <div id="stateChips" class="chips chips-scroll" role="group" aria-label="Filtrar por estado"></div>
+      </div>
+      <div id="genreChipsWrap" hidden>
+        <h2 class="section-title">Gêneros em espanhol</h2>
+        <div id="genreChips" class="chips" role="group" aria-label="Filtrar por gênero em espanhol"></div>
+      </div>
       <div class="filter-row">
-        <label>Estado
-          <select id="stateSelect" aria-label="Filtrar por estado"></select>
-        </label>
         <label>Ordenar
           <select id="sortSelect" aria-label="Ordenar estações">
             <option value="clickcount">Mais ouvidas</option>
@@ -204,6 +230,6 @@
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
   <audio id="audio" preload="none"></audio>
 
-  <script type="module" src="js/app.js?v=5"></script>
+  <script type="module" src="js/app.js?v=6"></script>
 </body>
 </html>
