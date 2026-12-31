@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="description" content="Agregador de rádio e podcast usando links públicos: estações ao vivo e episódios via RSS, sem conta.">
+  <title>Agregador de Rádio e Podcast</title>
+  <script>
+    // Aplica o tema salvo antes da primeira pintura (sem piscar branco).
+    (function () {
+      try {
+        var saved = localStorage.getItem('arp:theme');
+        var dark = saved ? saved === 'dark'
+          : window.matchMedia('(prefers-color-scheme: dark)').matches;
+        document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+      } catch (e) { document.documentElement.dataset.theme = 'light'; }
+    })();
+  </script>
+  <link rel="stylesheet" href="css/styles.css">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect x='6' y='6' width='88' height='88' rx='22' fill='%23C6F135' stroke='%23141414' stroke-width='7'/%3E%3Ccircle cx='50' cy='58' r='13' fill='%236C3BFF' stroke='%23141414' stroke-width='6'/%3E%3Cpath d='M30 42a28 28 0 0 1 40 0M20 30a42 42 0 0 1 60 0' fill='none' stroke='%23141414' stroke-width='7' stroke-linecap='round'/%3E%3C/svg%3E">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">📻</span>
+      <div>
+        <strong>Agregador</strong>
+        <small>Rádio + Podcast</small>
+      </div>
+    </div>
+    <div class="country-switch" role="group" aria-label="País e idioma">
+      <button type="button" data-country="BR" class="chip chip-country">Brasil · Português</button>
+      <button type="button" data-country="US" class="chip chip-country">EUA · Inglês</button>
+    </div>
+    <button type="button" id="themeToggle" class="icon-btn" aria-label="Alternar modo escuro">🌙</button>
+  </header>
+
+  <main id="app">
+    <!-- INÍCIO -->
+    <section class="tab-panel" data-panel="inicio">
+      <div class="hero card">
+        <p class="hero-kicker">Links públicos, sem conta</p>
+        <h1>Ouça <mark>rádio ao vivo</mark> e seus podcasts num app só</h1>
+        <p class="hero-sub">Estações de cidades grandes e pequenas e episódios via RSS público, direto da fonte.</p>
+        <div class="hero-actions">
+          <button type="button" class="btn btn-lime" data-goto="radio">Ouvir rádio</button>
+          <button type="button" class="btn btn-purple" data-goto="podcasts">Ver podcasts</button>
+        </div>
+      </div>
+
+      <div id="continueSection" hidden>
+        <h2 class="section-title">Continuar ouvindo</h2>
+        <div id="continueList" class="list"></div>
+      </div>
+
+      <h2 class="section-title">Categorias</h2>
+      <div id="categoryChips" class="chips"></div>
+
+      <h2 class="section-title">Rádios em destaque</h2>
+      <div id="homeStations" class="grid"></div>
+
+      <h2 class="section-title">Rádios locais</h2>
+      <p class="section-sub">Estações do interior, fora das capitais.</p>
+      <div id="homeLocalStations" class="grid"></div>
+
+      <h2 class="section-title">Podcasts recomendados</h2>
+      <div id="homePodcasts" class="grid"></div>
+    </section>
+
+    <!-- RÁDIO -->
+    <section class="tab-panel" data-panel="radio" hidden>
+      <h1 class="page-title">Rádio ao vivo</h1>
+      <p id="radioCount" class="section-sub" aria-live="polite"></p>
+      <form id="radioSearchForm" class="search-row">
+        <input id="radioSearchInput" type="search" placeholder="Busque por cidade ou rádio — ex.: Anápolis" aria-label="Buscar rádio por cidade ou nome">
+        <button type="submit" class="btn btn-lime">Buscar</button>
+      </form>
+      <div class="filter-row">
+        <label>Estado
+          <select id="stateSelect" aria-label="Filtrar por estado"></select>
+        </label>
+        <label>Ordenar
+          <select id="sortSelect" aria-label="Ordenar estações">
+            <option value="clickcount">Mais ouvidas</option>
+            <option value="name">A–Z</option>
+          </select>
+        </label>
+        <button type="button" id="clearRadioFilters" class="btn btn-ghost">Limpar</button>
+      </div>
+      <div id="radioList" class="grid"></div>
+      <div class="center-actions">
+        <button type="button" id="loadMoreStations" class="btn btn-orange" hidden>Carregar mais</button>
+      </div>
+
+      <details class="card add-station">
+        <summary>Adicionar estação pelo link</summary>
+        <form id="addStationForm">
+          <label>Nome da estação
+            <input id="addStationName" required placeholder="Ex.: Rádio da minha cidade FM">
+          </label>
+          <label>Link público do stream
+            <input id="addStationUrl" required type="url" placeholder="https://…">
+          </label>
+          <label>Cidade/UF (opcional)
+            <input id="addStationCity" placeholder="Ex.: Anápolis/GO">
+          </label>
+          <button type="submit" class="btn btn-purple">Salvar estação</button>
+          <p class="hint">Fica salva na sua Biblioteca, neste aparelho.</p>
+        </form>
+      </details>
+    </section>
+
+    <!-- PODCASTS -->
+    <section class="tab-panel" data-panel="podcasts" hidden>
+      <h1 class="page-title">Podcasts</h1>
+      <form id="podcastSearchForm" class="search-row">
+        <input id="podcastSearchInput" type="search" placeholder="Busque um podcast — ex.: 3 Irmãos" aria-label="Buscar podcast">
+        <button type="submit" class="btn btn-purple">Buscar</button>
+      </form>
+      <div id="podcastList" class="grid"></div>
+      <div id="podcastDetail" hidden></div>
+    </section>
+
+    <!-- BIBLIOTECA -->
+    <section class="tab-panel" data-panel="biblioteca" hidden>
+      <h1 class="page-title">Biblioteca</h1>
+      <div class="chips" role="group" aria-label="Seções da biblioteca">
+        <button type="button" class="chip" data-library="favoritos">Favoritos</button>
+        <button type="button" class="chip" data-library="baixados">Baixados</button>
+        <button type="button" class="chip" data-library="gravacoes">Gravações</button>
+      </div>
+      <div id="libraryContent"></div>
+    </section>
+  </main>
+
+  <!-- MINI PLAYER -->
+  <div id="miniPlayer" class="mini-player" hidden>
+    <button type="button" id="miniOpen" class="mini-main" aria-label="Abrir Tocando agora">
+      <img id="miniCover" alt="" class="mini-cover">
+      <span class="mini-text">
+        <strong id="miniTitle"></strong>
+        <small id="miniSubtitle"></small>
+      </span>
+    </button>
+    <button type="button" id="miniRecord" class="icon-btn" aria-label="Gravar trecho" hidden>⏺</button>
+    <button type="button" id="miniPlay" class="play-btn" aria-label="Tocar ou pausar">▶</button>
+  </div>
+
+  <!-- TOCANDO AGORA -->
+  <div id="nowPlaying" class="now-playing" hidden role="dialog" aria-label="Tocando agora">
+    <div class="np-head">
+      <button type="button" id="npClose" class="icon-btn" aria-label="Minimizar">⌄</button>
+      <strong id="npKind">Tocando agora</strong>
+      <button type="button" id="npFavorite" class="icon-btn" aria-label="Favoritar">♡</button>
+    </div>
+    <div class="np-cover-wrap">
+      <img id="npCover" alt="" class="np-cover">
+    </div>
+    <h2 id="npTitle"></h2>
+    <p id="npSubtitle" class="np-subtitle"></p>
+    <p id="npLive" class="live-badge" hidden>● AO VIVO</p>
+
+    <div class="waveform" id="waveform" aria-hidden="true"></div>
+
+    <div id="npProgressWrap" hidden>
+      <input id="npProgress" type="range" min="0" max="1000" value="0" aria-label="Progresso do episódio">
+      <div class="time-row"><span id="npCurrent">0:00</span><span id="npDuration">0:00</span></div>
+    </div>
+
+    <div class="np-controls">
+      <button type="button" id="npBack15" class="icon-btn big" aria-label="Voltar 15 segundos" hidden>↺15</button>
+      <button type="button" id="npPlay" class="play-btn huge" aria-label="Tocar ou pausar">▶</button>
+      <button type="button" id="npForward15" class="icon-btn big" aria-label="Avançar 15 segundos" hidden>15↻</button>
+    </div>
+
+    <div class="np-actions">
+      <button type="button" id="npSkipAd" class="btn btn-orange" hidden>Pular anúncio (+30s)</button>
+      <button type="button" id="npSpeed" class="btn btn-ghost" hidden>Velocidade 1x</button>
+      <button type="button" id="npDownload" class="btn btn-ghost" hidden>Baixar episódio</button>
+      <button type="button" id="npRecord" class="btn btn-record" hidden>⏺ Gravar trecho</button>
+    </div>
+    <p id="recordStatus" class="hint" aria-live="polite"></p>
+
+    <label class="volume-row">Volume
+      <input id="volume" type="range" min="0" max="100" value="100" aria-label="Volume">
+    </label>
+  </div>
+
+  <nav class="bottom-nav" aria-label="Navegação principal">
+    <button type="button" data-tab="inicio"><span>🏠</span>Início</button>
+    <button type="button" data-tab="radio"><span>📻</span>Rádio</button>
+    <button type="button" data-tab="podcasts"><span>🎙️</span>Podcasts</button>
+    <button type="button" data-tab="biblioteca"><span>♥</span>Biblioteca</button>
+  </nav>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+  <audio id="audio" preload="none"></audio>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
